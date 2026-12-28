@@ -1,14 +1,13 @@
-
 # YoloHome - Smart Home IoT & AI
 
-Hệ thống nhà thông minh **YoloHome** theo giáo trình *AI và IoT cho nhà thông minh* (OhStem). Gồm 4 phần:
+**YoloHome** is a smart-home system based on the *AI and IoT for Smart Homes* course (OhStem). It consists of four components:
 
-| Thư mục | Vai trò |
+| Directory | Role |
 |---|---|
-| `Database/` | MySQL: bảng, stored procedure, trigger, event, dữ liệu demo |
-| `Backend/` | Node.js (Express + Socket.IO): REST API, phân quyền, MQTT Adafruit IO, tự động hoá, giọng nói, FaceAI |
-| `Frontend/` | Web dashboard (HTML + ES Modules) |
-| `Gateway/` | Python: cầu nối Serial ⇄ MQTT giữa mạch Yolo:Bit và Adafruit IO ([giao thức](Gateway/PROTOCOL.md)) |
+| `Database/` | MySQL: tables, stored procedures, triggers, events, and demo data |
+| `Backend/` | Node.js (Express + Socket.IO): REST API, authorization, Adafruit IO MQTT, automation, voice, and FaceAI |
+| `Frontend/` | Web dashboard (HTML + ES modules) |
+| `Gateway/` | Python: Serial ⇄ MQTT bridge between Yolo:Bit hardware and Adafruit IO ([protocol](Gateway/PROTOCOL.md)) |
 
 ```
 Yolo:Bit ⇄ Serial ⇄ Gateway ⇄ MQTT (Adafruit IO) ⇄ Backend ⇄ REST + Socket.IO ⇄ Frontend
@@ -18,165 +17,165 @@ Yolo:Bit ⇄ Serial ⇄ Gateway ⇄ MQTT (Adafruit IO) ⇄ Backend ⇄ REST + So
 
 ---
 
-## Mục lục
-- [Kiến trúc & Công nghệ](#kiến-trúc--công-nghệ)
-- [Cài đặt & Khởi chạy](#cài-đặt--khởi-chạy)
-- [Danh sách API Endpoints](#danh-sách-api-endpoints)
-- [Sự kiện Socket.IO](#sự-kiện-socketio)
-- [Hướng dẫn kiểm thử qua Thunder Client](#hướng-dẫn-kiểm-thử-bằng-thunder-client)
+## Table of Contents
+- [Architecture & Technology](#architecture--technology)
+- [Installation & Startup](#installation--startup)
+- [API Endpoints](#api-endpoints)
+- [Socket.IO Events](#socketio-events)
+- [Testing with Thunder Client](#testing-with-thunder-client)
 
 ---
 
-## Kiến trúc & Công nghệ
+## Architecture & Technology
 
 * **Runtime:** Node.js 18+ (Express 5, Socket.IO)
-* **Cơ sở dữ liệu:** MySQL 8 (MariaDB 10.6+ cũng chạy được)
-* **Giao thức truyền thông IoT:** MQTT qua Adafruit IO. Định dạng các feed xem trong [Gateway/PROTOCOL.md](Gateway/PROTOCOL.md).
-* **Bảo mật:** JWT, mật khẩu băm bằng bcrypt, PIN băm SHA-256 có muối, rate-limit, phân quyền RBAC (Owner / Member / Guest)
-* **Kiểm tra dữ liệu đầu vào:** Zod (`middlewares/validate.js`)
-* **Tự động hoá:** chạy trên server (`services/automation.js`) theo ngưỡng của từng nhà (bảng `Home_Setting`)
+* **Database:** MySQL 8 (MariaDB 10.6+ is also compatible)
+* **IoT communication:** MQTT via Adafruit IO. Feed formats are documented in [Gateway/PROTOCOL.md](Gateway/PROTOCOL.md).
+* **Security:** JWT, bcrypt password hashing, salted SHA-256 PIN hashing, rate limiting, and RBAC (Owner / Member / Guest)
+* **Input validation:** Zod (`middlewares/validate.js`)
+* **Automation:** runs on the server (`services/automation.js`) using thresholds for each home (the `Home_Setting` table)
 
 ---
 
-## Cài đặt & Khởi chạy
+## Installation & Startup
 
-### 1. Cơ sở dữ liệu (MySQL)
+### 1. Database (MySQL)
 
-Các file `.sql` dùng `SOURCE` với đường dẫn tương đối, nên **phải chạy từ trong thư mục `Database`**. Cần thêm `--default-character-set=utf8mb4` để tiếng Việt không bị lỗi font.
+The `.sql` files use `SOURCE` with relative paths, so **they must be run from inside the `Database` directory**. Add `--default-character-set=utf8mb4` to avoid Vietnamese font/encoding issues.
 
 ```bash
 cd Database
-mysql --default-character-set=utf8mb4 -u root -p < init.sql        # tạo lại DB smart_home (XOÁ dữ liệu cũ)
-mysql --default-character-set=utf8mb4 -u root -p < seed_demo.sql   # (tuỳ chọn) dữ liệu demo
+mysql --default-character-set=utf8mb4 -u root -p < init.sql        # recreate the smart_home DB (DELETES existing data)
+mysql --default-character-set=utf8mb4 -u root -p < seed_demo.sql   # (optional) demo data
 ```
 
-> **Đã có DB từ trước?** Không cần chạy lại `init.sql` (sẽ xoá dữ liệu). Chạy migration để thêm chế độ ngủ + hẹn giờ:
+> **Already have an existing database?** Do not rerun `init.sql` (it deletes data). Run the migration to add sleep mode and scheduling:
 >
 > ```bash
 > cd Database
 > mysql --default-character-set=utf8mb4 -u root -p < migrations/2026-11-05_sleep_schedule.sql
 > ```
 
-Dữ liệu demo gồm các tài khoản sau, mật khẩu đều là `123456`:
+The demo data includes these accounts; all passwords are `123456`:
 
-- `owner@yolohome.local` (chủ nhà)
-- `member@yolohome.local` (thành viên)
-- `guest@yolohome.local` (khách)
+- `owner@yolohome.local` (owner)
+- `member@yolohome.local` (member)
+- `guest@yolohome.local` (guest)
 
-Ngoài ra có "Nhà Demo" với đèn RGB, quạt, còi, cụm cảm biến (nhiệt độ, độ ẩm, ánh sáng, PIR) kèm 24 giờ số liệu, và "Cửa chính" với PIN `1234`.
+It also includes a "Demo House" with RGB lights, a fan, a buzzer, a sensor group (temperature, humidity, light, and PIR), 24 hours of data, and a "Main Door" with PIN `1234`.
 
-> Dùng MySQL Workbench: mở và chạy lần lượt `smart_home.sql`, `functions.sql`, `procedures.sql`, `triggers.sql`, `roles_permissions.sql`, `events.sql`, rồi `seed_demo.sql`.
+> Using MySQL Workbench: open and run `smart_home.sql`, `functions.sql`, `procedures.sql`, `triggers.sql`, `roles_permissions.sql`, `events.sql`, and then `seed_demo.sql` in order.
 
 ### 2. Backend
 
 ```bash
 cd Backend
-cp .env.example .env      # rồi điền giá trị thật (xem chú thích trong file)
+cp .env.example .env      # then fill in real values (see comments in the file)
 npm install
-npm run dev               # tự reload khi sửa code; chạy thật: npm start
+npm run dev               # reload on code changes; for normal operation: npm start
 ```
 
-Các biến **bắt buộc** trong `.env`:
+The **required** variables in `.env` are:
 
 - `JWT_SECRET`
 - `DB_PASSWORD`
 - `MQTT_USERNAME`
 - `MQTT_KEY`
 
-Các biến quan trọng khác:
+Other important variables:
 
-| Biến | Ý nghĩa |
+| Variable | Meaning |
 |---|---|
-| `IOT_API_KEY` | Khoá cho Gateway, camera hoặc bàn phím gọi API bằng header `x-iot-key`. Để trống thì tắt. |
-| `MQTT_HOME_ID` | Nhà (Home_ID) gắn với phần cứng thật. Để trống thì lấy nhà có ID nhỏ nhất. Các nhà khác chạy **mô phỏng**: không gửi lệnh lên MQTT và không nhận số liệu MQTT. |
-| `NODE_ENV` | `development` thì lỗi API trả kèm stack trace. Mặc định không trả. |
-| `CORS_ORIGIN` | Danh sách origin của Frontend, cách nhau bằng dấu phẩy. |
-| `DOOR_AUTO_LOCK_SECONDS` | Số giây cửa tự khoá lại sau khi mở. Mặc định 10, đặt 0 để tắt. |
-| `LIGHT_NO_MOTION_MINUTES` | Không thấy người (PIR) trong ngần này phút thì tự tắt đèn. Mặc định 2. |
+| `IOT_API_KEY` | Key for the Gateway, camera, or keypad to call APIs using the `x-iot-key` header. Leave it empty to disable. |
+| `MQTT_HOME_ID` | The home (Home_ID) associated with real hardware. If empty, the home with the smallest ID is used. Other homes run in **simulation** mode: they neither send MQTT commands nor receive MQTT measurements. |
+| `NODE_ENV` | In `development`, API errors include a stack trace. By default, it is omitted. |
+| `CORS_ORIGIN` | Comma-separated list of Frontend origins. |
+| `DOOR_AUTO_LOCK_SECONDS` | Seconds before the door automatically locks again after opening. Default: 10; set to 0 to disable. |
+| `LIGHT_NO_MOTION_MINUTES` | Minutes without PIR motion after which lights are automatically turned off. Default: 2. |
 
-Server chạy tại `http://localhost:3000` (kiểm tra: `GET /health`).
+The server runs at `http://localhost:3000` (health check: `GET /health`).
 
 ### 3. Frontend
 
 ```bash
 cd Frontend
-python3 -m http.server 8000      # mở http://localhost:8000
+python3 -m http.server 8000      # open http://localhost:8000
 ```
 
-### 4. Gateway (khi có mạch Yolo:Bit)
+### 4. Gateway (when Yolo:Bit hardware is available)
 
 ```bash
 cd Gateway
 python -m venv .venv && .venv/Scripts/activate      # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env             # điền ADAFRUIT_AIO_USERNAME / ADAFRUIT_AIO_KEY, SERIAL_PORT
-python main.py                   # chưa có mạch: đặt SIMULATE=1 trong .env để gửi số liệu ngẫu nhiên
+cp .env.example .env             # fill in ADAFRUIT_AIO_USERNAME / ADAFRUIT_AIO_KEY and SERIAL_PORT
+python main.py                   # without hardware: set SIMULATE=1 in .env to send random measurements
 ```
 
-Tạo đủ 10 feed trên Adafruit IO theo [Gateway/PROTOCOL.md](Gateway/PROTOCOL.md).
+Create all 10 feeds on Adafruit IO according to [Gateway/PROTOCOL.md](Gateway/PROTOCOL.md).
 
-> ⚠️ **Không commit file `.env` hay khoá Adafruit.** Khoá cũ đã từng bị đẩy lên repo public, nên phải tạo khoá mới trên Adafruit IO và đổi `JWT_SECRET` / `IOT_API_KEY`.
+> ⚠️ **Do not commit `.env` files or Adafruit keys.** Old keys have been pushed to a public repository; create new Adafruit IO keys and rotate `JWT_SECRET` / `IOT_API_KEY`.
 
 ---
 
-# Danh sách API Endpoints
+# API Endpoints
 
-Mọi API (trừ đăng ký / đăng nhập) cần header `Authorization: Bearer <token>`, trừ khi có ghi chú khác. Owner luôn có toàn quyền trong nhà của mình.
+All APIs except registration and login require an `Authorization: Bearer <token>` header, unless otherwise noted. An Owner always has full permissions in their own home.
 
-## 1. Phân hệ Xác thực (Auth)
+## 1. Authentication
 
-| Phương thức | Endpoint | Yêu cầu Auth | Mô tả |
+| Method | Endpoint | Authentication | Description |
 |---|---|---|---|
-| `POST` | `/api/auth/register` | ❌ | Đăng ký tài khoản mới (`email`, `password`, `name`, `displayName`). Mật khẩu được băm bằng bcrypt. |
-| `POST` | `/api/auth/login` | ❌ | Đăng nhập bằng `email` và `password`. Trả về JWT có hạn 7 ngày. |
-| `GET` | `/api/auth/me` | ✅ | Thông tin người dùng đang đăng nhập. |
+| `POST` | `/api/auth/register` | ❌ | Register a new account (`email`, `password`, `name`, `displayName`). Passwords are bcrypt-hashed. |
+| `POST` | `/api/auth/login` | ❌ | Log in with `email` and `password`. Returns a JWT valid for 7 days. |
+| `GET` | `/api/auth/me` | ✅ | Get information about the authenticated user. |
 
-## 2. Quản lý Nhà (Home)
+## 2. Home Management
 
-| Phương thức | Endpoint | Quyền / Ghi chú | Mô tả |
+| Method | Endpoint | Permission / Note | Description |
 |---|---|---|---|
-| `POST` | `/api/homes` | Đã đăng nhập | Tạo nhà mới (`homeName`, `address`). Người tạo là **Owner**. |
-| `GET` | `/api/homes` | Đã đăng nhập | Danh sách nhà đang tham gia và còn hiệu lực. |
-| `GET` | `/api/homes/:homeId` | Thành viên | Chi tiết nhà. |
-| `PUT` | `/api/homes/:homeId` | `HOME_UPDATE` | Cập nhật `homeName`, `address`, `state`. |
-| `DELETE` | `/api/homes/:homeId` | Owner | Xoá nhà. |
+| `POST` | `/api/homes` | Authenticated | Create a home (`homeName`, `address`). The creator becomes the **Owner**. |
+| `GET` | `/api/homes` | Authenticated | List active homes the user belongs to. |
+| `GET` | `/api/homes/:homeId` | Member | Get home details. |
+| `PUT` | `/api/homes/:homeId` | `HOME_UPDATE` | Update `homeName`, `address`, and `state`. |
+| `DELETE` | `/api/homes/:homeId` | Owner | Delete a home. |
 
-## 3. Cài đặt ngưỡng & chế độ tự động
+## 3. Threshold Settings & Automation Mode
 
-| Phương thức | Endpoint | Quyền hạn | Mô tả |
+| Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/api/homes/:homeId/settings` | Thành viên | `tempMax`, `humidityMin`, `humidityMax`, `lightMin`, `autoMode` và `alerts` (cảnh báo đang hoạt động). |
-| `PUT` | `/api/homes/:homeId/settings` | `DEVICE_MANAGE` | Cập nhật 4 ngưỡng. Điều kiện `humidityMin < humidityMax`. |
+| `GET` | `/api/homes/:homeId/settings` | Member | `tempMax`, `humidityMin`, `humidityMax`, `lightMin`, `autoMode`, and active `alerts`. |
+| `PUT` | `/api/homes/:homeId/settings` | `DEVICE_MANAGE` | Update the four thresholds. Requires `humidityMin < humidityMax`. |
 | `PUT` | `/api/homes/:homeId/settings/mode` | `DEVICE_CONTROL` | `{ "autoMode": true \| false }` |
 | `PUT` | `/api/homes/:homeId/settings/sleep` | `DEVICE_MANAGE` | `{ "sleepEnabled", "sleepStart": "22:30", "sleepEnd": "06:00", "overrideMinutes": 30 }` |
-| `POST` | `/api/homes/:homeId/settings/sleep-now` | `DEVICE_CONTROL` | `{ "mode": "sleep" \| "awake" \| "auto" }`: đi ngủ ngay (tắt đèn), thức dậy, hoặc theo khung giờ |
-| `DELETE` | `/api/homes/:homeId/settings/overrides/:deviceId` | `DEVICE_CONTROL` | Bỏ ưu tiên lệnh tay trên thiết bị, trả về cho tự động hoá |
+| `POST` | `/api/homes/:homeId/settings/sleep-now` | `DEVICE_CONTROL` | `{ "mode": "sleep" \| "awake" \| "auto" }`: sleep now (turn off lights), wake up, or follow the schedule |
+| `DELETE` | `/api/homes/:homeId/settings/overrides/:deviceId` | `DEVICE_CONTROL` | Remove manual-command priority for a device and return it to automation |
 
-`GET /settings` trả thêm `sleepEnabled`, `sleepStart`, `sleepEnd`, `sleeping`, `overrideMinutes`, `overrides` (thiết bị đang được giữ ưu tiên) và `insight` (kết quả phân tích tự động gần nhất).
+`GET /settings` also returns `sleepEnabled`, `sleepStart`, `sleepEnd`, `sleeping`, `overrideMinutes`, `overrides` (devices currently under priority hold), and `insight` (the latest automation analysis).
 
-Ở chế độ tự động, server phân tích số liệu mỗi khi có giá trị mới và quét lại mỗi 30 giây (`services/automation.js`):
+In automatic mode, the server analyzes measurements whenever a new value arrives and rescans every 30 seconds (`services/automation.js`):
 
-| Điều kiện | Hành động |
+| Condition | Action |
 |---|---|
-| Nhiệt độ > `tempMax` / > `tempMax`+2 / > `tempMax`+4 | Cảnh báo, bật còi, quạt 50% / 75% / 100% |
-| Nhiệt độ ≤ `tempMax` − 1 | Tắt quạt (vùng trễ 1°C để quạt không bật/tắt liên tục quanh ngưỡng) |
-| Trời tối (< `lightMin`) **và** có người (PIR) | Bật đèn |
-| Không thấy người trong `LIGHT_NO_MOTION_MINUTES` phút (mặc định 2) | Tắt đèn, dù sáng hay tối |
-| Có người nhưng trời sáng | Không bật đèn; đèn đang bật thì giữ (ánh sáng của chính bóng đèn không làm đèn tắt) |
-| Đang giờ ngủ (`sleepStart`–`sleepEnd`, hoặc lệnh "đi ngủ") | Lúc bắt đầu tắt mọi đèn; giữ đèn tắt dù trời tối / có chuyển động; còi chỉ kêu khi > `tempMax`+5 |
+| Temperature > `tempMax` / > `tempMax`+2 / > `tempMax`+4 | Alert and buzzer; fan at 50% / 75% / 100% |
+| Temperature ≤ `tempMax` - 1 | Turn off the fan (1°C hysteresis prevents rapid toggling around the threshold) |
+| Dark (< `lightMin`) **and** motion detected (PIR) | Turn on lights |
+| No motion for `LIGHT_NO_MOTION_MINUTES` minutes (default: 2) | Turn off lights, whether bright or dark |
+| Motion detected but it is bright | Do not turn lights on; keep an already-on light on (the light's own illumination does not turn it off) |
+| Sleep period (`sleepStart`–`sleepEnd`, or a sleep command) | Turn all lights off at the start; keep them off even if dark or motion is detected; buzzer only when > `tempMax`+5 |
 
-**Độ ưu tiên:** giọng nói (4) > thao tác web, hẹn giờ, giờ ngủ (3) > tự động (1). Mỗi lệnh của người "giữ" riêng thiết bị đó trong `overrideMinutes` phút (mặc định 30, `services/priority.js`): tự động hoá không đảo lại, hẹn giờ tạo trên web cũng bị bỏ qua nếu thiết bị đang được giữ bởi giọng nói. Lệnh của người luôn được thực hiện. Điều khiển tay **không** còn tắt chế độ tự động của cả nhà. Trạng thái giữ nằm trong bộ nhớ server, khởi động lại thì hết.
+**Priority:** voice (4) > web controls, schedules, and sleep mode (3) > automation (1). Each user command holds that device for `overrideMinutes` (default: 30, `services/priority.js`). Automation does not override it, and web schedules are skipped if voice is holding the device. User commands are always executed. Manual control no longer disables automation for the whole home. Holds are stored in server memory and expire after restart.
 
-Mỗi cảnh báo mới tạo một thông báo cho chủ nhà và một câu trợ lý gửi xuống LCD.
+Each new alert creates a notification for the home owner and an assistant message sent to the LCD.
 
-## 3b. Hẹn giờ thiết bị
+## 3b. Device Schedules
 
-| Phương thức | Endpoint | Quyền hạn | Mô tả |
+| Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/api/homes/:homeId/schedules` | `DEVICE_VIEW` | Danh sách hẹn giờ (`nextRunAt`, `lastResult`: `SUCCESS` / `FAILED` / `SKIPPED` / `MISSED`). |
-| `POST` | `/api/homes/:homeId/schedules` | `DEVICE_CONTROL` | Tạo hẹn giờ (body ở dưới). |
+| `GET` | `/api/homes/:homeId/schedules` | `DEVICE_VIEW` | List schedules (`nextRunAt`, `lastResult`: `SUCCESS` / `FAILED` / `SKIPPED` / `MISSED`). |
+| `POST` | `/api/homes/:homeId/schedules` | `DEVICE_CONTROL` | Create a schedule (body shown below). |
 | `PATCH` | `/api/homes/:homeId/schedules/:scheduleId` | `DEVICE_CONTROL` | `{ "enabled": true \| false }` |
-| `DELETE` | `/api/homes/:homeId/schedules/:scheduleId` | `DEVICE_CONTROL` | Xoá hẹn giờ. |
+| `DELETE` | `/api/homes/:homeId/schedules/:scheduleId` | `DEVICE_CONTROL` | Delete a schedule. |
 
 ```json
 { "deviceId": 2, "action": "TURN_OFF", "afterMinutes": 30 }
@@ -185,108 +184,108 @@ Mỗi cảnh báo mới tạo một thông báo cho chủ nhà và một câu tr
 { "deviceId": 2, "action": "SET_SPEED", "speed": 60, "afterMinutes": 10 }
 ```
 
-`days`: 0 = Chủ nhật … 6 = Thứ bảy. Server quét mỗi 15 giây (`services/scheduler.js`); nếu server tắt đúng lúc đến hạn và trễ quá 10 phút thì lịch được ghi `MISSED` thay vì chạy bất ngờ.
+`days`: 0 = Sunday … 6 = Saturday. The server scans every 15 seconds (`services/scheduler.js`). If the server is down at the scheduled time and the delay exceeds 10 minutes, the schedule is recorded as `MISSED` instead of running unexpectedly.
 
-## 4. Quản lý Thành viên (Member)
+## 4. Member Management
 
-| Phương thức | Endpoint | Quyền hạn | Mô tả |
+| Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/api/homes/:homeId/members` | Thành viên | Danh sách thành viên. |
-| `POST` | `/api/homes/:homeId/members` | `MEMBER_MANAGE` | Thêm thành viên (`email`, `roleName`: `Member` / `Guest`, `expired`). Khách bắt buộc có hạn. |
-| `PUT` | `/api/homes/:homeId/members/:userId` | `MEMBER_MANAGE` | Đổi vai trò hoặc gia hạn. |
-| `DELETE` | `/api/homes/:homeId/members/:userId` | `MEMBER_MANAGE` | Xoá thành viên, đồng thời thu hồi PIN và vô hiệu FaceAI của người đó. |
+| `GET` | `/api/homes/:homeId/members` | Member | List members. |
+| `POST` | `/api/homes/:homeId/members` | `MEMBER_MANAGE` | Add a member (`email`, `roleName`: `Member` / `Guest`, `expired`). Guests require an expiry date. |
+| `PUT` | `/api/homes/:homeId/members/:userId` | `MEMBER_MANAGE` | Change role or extend membership. |
+| `DELETE` | `/api/homes/:homeId/members/:userId` | `MEMBER_MANAGE` | Remove a member, revoke their PINs, and disable FaceAI access. |
 
-## 5. Quản lý Thiết bị (Device)
+## 5. Device Management
 
-| Phương thức | Endpoint | Quyền hạn | Mô tả |
+| Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/api/homes/:homeId/devices` | `DEVICE_VIEW` | Danh sách thiết bị, gồm `availableWorkingState` và `color` (màu đèn). |
-| `POST` | `/api/homes/:homeId/devices` | `DEVICE_MANAGE` | Tạo thiết bị (`deviceName`, `typeCode`: `LIGHT` / `FAN` / `BUZZER` / `SENSOR`). |
-| `PATCH` | `/api/homes/:homeId/devices/:deviceId` | `DEVICE_MANAGE` | Cập nhật `deviceName`, `connectionState`, `availableWorkingState`, `controllerId`, `feedKey`. |
-| `DELETE` | `/api/homes/:homeId/devices/:deviceId` | `DEVICE_MANAGE` | Xoá thiết bị. |
-| `POST` | `/api/homes/:homeId/devices/:deviceId/commands` | `DEVICE_CONTROL` | Gửi lệnh điều khiển (body ở bảng dưới). |
+| `GET` | `/api/homes/:homeId/devices` | `DEVICE_VIEW` | List devices, including `availableWorkingState` and `color`. |
+| `POST` | `/api/homes/:homeId/devices` | `DEVICE_MANAGE` | Create a device (`deviceName`, `typeCode`: `LIGHT` / `FAN` / `BUZZER` / `SENSOR`). |
+| `PATCH` | `/api/homes/:homeId/devices/:deviceId` | `DEVICE_MANAGE` | Update `deviceName`, `connectionState`, `availableWorkingState`, `controllerId`, and `feedKey`. |
+| `DELETE` | `/api/homes/:homeId/devices/:deviceId` | `DEVICE_MANAGE` | Delete a device. |
+| `POST` | `/api/homes/:homeId/devices/:deviceId/commands` | `DEVICE_CONTROL` | Send a control command (body shown below). |
 
-Body của lệnh điều khiển:
+Command body:
 
-| Thiết bị | Body |
+| Device | Body |
 |---|---|
-| Đèn | `{"action":"TURN_ON"}`, `{"action":"TURN_OFF"}` hoặc `{"action":"SET_COLOR","color":"#FF0000"}` |
-| Quạt | `{"action":"SET_SPEED","speed":0..100}` (số nguyên), `TURN_ON` hoặc `TURN_OFF` |
-| Còi | `TURN_ON` hoặc `TURN_OFF` |
+| Light | `{"action":"TURN_ON"}`, `{"action":"TURN_OFF"}`, or `{"action":"SET_COLOR","color":"#FF0000"}` |
+| Fan | `{"action":"SET_SPEED","speed":0..100}` (integer), `TURN_ON`, or `TURN_OFF` |
+| Buzzer | `TURN_ON` or `TURN_OFF` |
 
-Luồng xử lý một lệnh:
+Command processing flow:
 
-1. Ghi lệnh vào `Device_Command` với trạng thái `PENDING`.
-2. Gửi lên MQTT và chờ broker xác nhận.
-3. Đổi trạng thái lệnh thành `SUCCESS` hoặc `FAILED`; nếu `FAILED` thì trả HTTP 503.
-4. Trigger cập nhật `Device_State`.
+1. Write the command to `Device_Command` with status `PENDING`.
+2. Send it via MQTT and wait for broker acknowledgment.
+3. Change the command status to `SUCCESS` or `FAILED`; if `FAILED`, return HTTP 503.
+4. Update `Device_State` via trigger.
 
-Nhà không gắn phần cứng (xem `MQTT_HOME_ID`) chỉ cập nhật trạng thái, không gửi MQTT. Khi đó phản hồi có `"simulated": true`.
+Homes not associated with hardware (see `MQTT_HOME_ID`) only update state and do not send MQTT. The response in that case includes `"simulated": true`.
 
-## 6. Cửa thông minh (Smart Door)
+## 6. Smart Door
 
-Tên cửa chỉ cần **duy nhất trong một nhà**, nên nhà khác nhau đều đặt được "Cửa chính".
+Door names only need to be **unique within a home**, so different homes may both use "Main Door".
 
-| Phương thức | Endpoint | Quyền hạn | Mô tả |
+| Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `POST` | `/api/homes/:homeId/doors` | `DEVICE_MANAGE` | Tạo cửa (`doorName`). |
-| `GET` | `/api/homes/:homeId/doors` | `DEVICE_VIEW` hoặc `DOOR_UNLOCK` | Danh sách cửa, gồm `doorId`, trạng thái khoá và `autoLockAt`. |
-| `GET` | `/api/homes/:homeId/doors/:doorName/credentials` | `DOOR_MANAGE` | Danh sách PIN đã cấp. |
-| `POST` | `/api/homes/:homeId/doors/:doorName/pins` | `DOOR_MANAGE` | Cấp PIN 4–8 chữ số (`pin`, `targetUserId`, `validFrom`, `validTo`). |
-| `POST` | `/api/homes/:homeId/doors/:doorName/verify-pin` | `x-iot-key` **hoặc** `DOOR_UNLOCK` | Nhập PIN để mở cửa. Sai 5 lần trong 10 phút thì trả 429. |
-| `PUT` | `/api/homes/:homeId/doors/:doorName/change-pin` | `DOOR_MANAGE` | Đổi PIN (`currentPin`, `newPin`, `confirmPin`). |
-| `DELETE` | `/api/homes/:homeId/doors/:doorName/credentials/:credentialId` | `DOOR_MANAGE` | Thu hồi PIN. |
-| `POST` | `/api/homes/:homeId/doors/:doorName/unlock` | `DOOR_MANAGE` | Mở hoặc khoá cửa từ xa (`state`: `locked` / `unlocked`). |
-| `GET` | `/api/homes/:homeId/doors/:doorName/attempts` | `DOOR_MANAGE` | Lịch sử truy cập cửa. |
+| `POST` | `/api/homes/:homeId/doors` | `DEVICE_MANAGE` | Create a door (`doorName`). |
+| `GET` | `/api/homes/:homeId/doors` | `DEVICE_VIEW` or `DOOR_UNLOCK` | List doors, including `doorId`, lock status, and `autoLockAt`. |
+| `GET` | `/api/homes/:homeId/doors/:doorName/credentials` | `DOOR_MANAGE` | List assigned PINs. |
+| `POST` | `/api/homes/:homeId/doors/:doorName/pins` | `DOOR_MANAGE` | Assign a 4–8 digit PIN (`pin`, `targetUserId`, `validFrom`, `validTo`). |
+| `POST` | `/api/homes/:homeId/doors/:doorName/verify-pin` | `x-iot-key` **or** `DOOR_UNLOCK` | Enter a PIN to unlock. Five failed attempts within 10 minutes returns 429. |
+| `PUT` | `/api/homes/:homeId/doors/:doorName/change-pin` | `DOOR_MANAGE` | Change PIN (`currentPin`, `newPin`, `confirmPin`). |
+| `DELETE` | `/api/homes/:homeId/doors/:doorName/credentials/:credentialId` | `DOOR_MANAGE` | Revoke a PIN. |
+| `POST` | `/api/homes/:homeId/doors/:doorName/unlock` | `DOOR_MANAGE` | Unlock or lock the door remotely (`state`: `locked` / `unlocked`). |
+| `GET` | `/api/homes/:homeId/doors/:doorName/attempts` | `DOOR_MANAGE` | View door access history. |
 
-## 7. Phân hệ Trí tuệ Nhân tạo (AI)
+## 7. Artificial Intelligence (AI)
 
-| Phương thức | Endpoint | Quyền hạn | Mô tả |
+| Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `POST` | `/api/homes/:homeId/ai/face-profiles` | `FACE_MANAGE` | Đăng ký khuôn mặt (`userId`, `faceData`: **đúng 128 số**, `validFrom`, `validTo`). |
-| `GET` | `/api/homes/:homeId/ai/face-profiles` | `FACE_MANAGE` | Danh sách hồ sơ khuôn mặt. |
-| `PUT` | `/api/homes/:homeId/ai/face-profiles/:profileId` | `FACE_MANAGE` | Đổi thời hạn. |
-| `DELETE` | `/api/homes/:homeId/ai/face-profiles/:profileId` | `FACE_MANAGE` | Xoá hồ sơ. |
-| `POST` | `/api/homes/:homeId/ai/doors/:doorName/face-recognition` | `x-iot-key` **hoặc** `DOOR_UNLOCK` | `inputFaceVector` gồm 128 số. Khoảng cách Euclid ≤ 0.55 (độ tin cậy ≥ 75%) thì mở cửa. |
-| `POST` | `/api/homes/:homeId/ai/voice-commands` | `VOICE_USE` | Lệnh giọng nói tiếng Việt (`commandDetail`). Phản hồi có trường `reply`, đồng thời gửi lên feed `assistant`. |
+| `POST` | `/api/homes/:homeId/ai/face-profiles` | `FACE_MANAGE` | Register a face (`userId`, `faceData`: **exactly 128 numbers**, `validFrom`, `validTo`). |
+| `GET` | `/api/homes/:homeId/ai/face-profiles` | `FACE_MANAGE` | List face profiles. |
+| `PUT` | `/api/homes/:homeId/ai/face-profiles/:profileId` | `FACE_MANAGE` | Change the validity period. |
+| `DELETE` | `/api/homes/:homeId/ai/face-profiles/:profileId` | `FACE_MANAGE` | Delete a profile. |
+| `POST` | `/api/homes/:homeId/ai/doors/:doorName/face-recognition` | `x-iot-key` **or** `DOOR_UNLOCK` | `inputFaceVector` with 128 numbers. Euclidean distance ≤ 0.55 (confidence ≥ 75%) unlocks the door. |
+| `POST` | `/api/homes/:homeId/ai/voice-commands` | `VOICE_USE` | Vietnamese voice command (`commandDetail`). Response includes `reply` and is sent to the `assistant` feed. |
 
-Một số câu lệnh giọng nói được hiểu:
+Example recognized Vietnamese voice commands (keep these exact phrases if you are testing the voice parser):
 
 - "Ơi bật đèn giúp mình", "tắt đèn phòng ngủ"
 - "Đổi đèn sang màu xanh dương"
 - "Bật quạt 50%", "quạt mức 2", "tắt quạt"
 - "Bật còi"
-- Hẹn giờ: "Tắt quạt sau 30 phút", "Bật đèn sau 1 tiếng", "Hẹn giờ tắt đèn lúc 10 giờ tối", "Lúc 6h30 sáng bật đèn"
-- Chế độ ngủ: "Chúc ngủ ngon", "Tắt đèn đi ngủ" / "Thức dậy", "Tắt chế độ ngủ"
+- Scheduling: "Tắt quạt sau 30 phút", "Bật đèn sau 1 tiếng", "Hẹn giờ tắt đèn lúc 10 giờ tối", "Lúc 6h30 sáng bật đèn"
+- Sleep mode: "Chúc ngủ ngon", "Tắt đèn đi ngủ" / "Thức dậy", "Tắt chế độ ngủ"
 
-Lệnh mở cửa bằng giọng nói bị từ chối vì lý do an toàn. Lệnh giọng nói có độ ưu tiên cao nhất (xem mục 3).
+Voice commands for unlocking doors are rejected for safety reasons. Voice commands have the highest priority (see section 3).
 
-## 8. Cảm biến & IoT (IoT Telemetry)
+## 8. Sensors & IoT Telemetry
 
-| Phương thức | Endpoint | Quyền hạn | Mô tả |
+| Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/api/homes/:homeId/iot/sensors` | `SENSOR_VIEW` | Danh sách cảm biến và giá trị mới nhất. |
-| `POST` | `/api/homes/:homeId/iot/sensors` | `DEVICE_MANAGE` | Thêm cảm biến (`deviceId`, `dataType`: `Temperature` / `Humidity` / `Light` / `Motion`, `unit`). |
-| `GET` | `/api/homes/:homeId/iot/sensors/:sensorId/records` | `SENSOR_VIEW` | Lịch sử đo (`from`, `to`, `limit` ≤ 5000). |
-| `POST` | `/api/homes/:homeId/iot/telemetry` | `x-iot-key` | Phần cứng gửi `{ sensorId, value, dataQuality }`. |
-| `POST` | `/api/homes/:homeId/iot/sensors/:sensorId/telemetry` | `x-iot-key` hoặc `DEVICE_MANAGE` | Gửi giá trị thử (`value`, `dataQuality`). |
+| `GET` | `/api/homes/:homeId/iot/sensors` | `SENSOR_VIEW` | List sensors and their latest values. |
+| `POST` | `/api/homes/:homeId/iot/sensors` | `DEVICE_MANAGE` | Add a sensor (`deviceId`, `dataType`: `Temperature` / `Humidity` / `Light` / `Motion`, `unit`). |
+| `GET` | `/api/homes/:homeId/iot/sensors/:sensorId/records` | `SENSOR_VIEW` | Measurement history (`from`, `to`, `limit` ≤ 5000). |
+| `POST` | `/api/homes/:homeId/iot/telemetry` | `x-iot-key` | Hardware sends `{ sensorId, value, dataQuality }`. |
+| `POST` | `/api/homes/:homeId/iot/sensors/:sensorId/telemetry` | `x-iot-key` or `DEVICE_MANAGE` | Send a test value (`value`, `dataQuality`). |
 
-## 9. Nhật ký & Thông báo (Logs & Notifications)
+## 9. Logs & Notifications
 
-| Phương thức | Endpoint | Quyền hạn | Mô tả |
+| Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/api/homes/:homeId/activity-logs` | `LOG_VIEW_ALL` / `LOG_VIEW_OWN` | Nhật ký hoạt động. |
-| `GET` | `/api/notifications` | ✅ | Thông báo của mình (lọc theo `status`: `Unread` / `Read`). |
-| `PATCH` | `/api/notifications/:id/read` | ✅ | Đánh dấu một thông báo là đã đọc. |
-| `PATCH` | `/api/notifications/read-all` | ✅ | Đánh dấu tất cả là đã đọc. |
+| `GET` | `/api/homes/:homeId/activity-logs` | `LOG_VIEW_ALL` / `LOG_VIEW_OWN` | Activity logs. |
+| `GET` | `/api/notifications` | ✅ | The authenticated user's notifications (filter by `status`: `Unread` / `Read`). |
+| `PATCH` | `/api/notifications/:id/read` | ✅ | Mark one notification as read. |
+| `PATCH` | `/api/notifications/read-all` | ✅ | Mark all notifications as read. |
 
 ---
 
-# Sự kiện Socket.IO
+# Socket.IO Events
 
-Kết nối với `auth: { token }`, sau đó gửi `join_home` kèm `homeId`. Server phát các sự kiện sau tới phòng `home_<id>`:
+Connect with `auth: { token }`, then emit `join_home` with `homeId`. The server emits the following events to room `home_<id>`:
 
-| Sự kiện | Dữ liệu |
+| Event | Data |
 |---|---|
 | `sensor_update` | `{ sensorId, type, value, unit, timestamp }` |
 | `device_state_updated` | `{ deviceId, state, color, source }` |
@@ -300,11 +299,11 @@ Kết nối với `auth: { token }`, sau đó gửi `join_home` kèm `homeId`. S
 
 ---
 
-# Hướng dẫn kiểm thử bằng Thunder Client
+# Testing with Thunder Client
 
-## 1. Đăng nhập lấy Token
+## 1. Log in and obtain a token
 
-Nếu đã chạy `seed_demo.sql` thì dùng luôn tài khoản demo. Nếu chưa, gọi `POST /api/auth/register` trước với body `{ "name", "email", "password" }`.
+If `seed_demo.sql` was run, use a demo account. Otherwise call `POST /api/auth/register` first with body `{ "name", "email", "password" }`.
 
 ```http
 POST http://localhost:3000/api/auth/login
@@ -317,15 +316,15 @@ POST http://localhost:3000/api/auth/login
 }
 ```
 
-Sao chép giá trị `token` trong JSON phản hồi.
+Copy the `token` value from the response JSON.
 
-## 2. Gắn Token vào các request cần xác thực
+## 2. Attach the token to authenticated requests
 
-1. Tạo request trong Thunder Client.
-2. Mở tab **Auth** và chọn loại **Bearer Token**.
-3. Dán token vừa lấy được rồi gửi, ví dụ `GET http://localhost:3000/api/homes`.
+1. Create a request in Thunder Client.
+2. Open the **Auth** tab and select **Bearer Token**.
+3. Paste the obtained token and send the request, for example `GET http://localhost:3000/api/homes`.
 
-## 3. Điều khiển thiết bị
+## 3. Control a device
 
 ```http
 POST http://localhost:3000/api/homes/1/devices/2/commands
@@ -335,7 +334,7 @@ POST http://localhost:3000/api/homes/1/devices/2/commands
 { "action": "SET_SPEED", "speed": 60 }
 ```
 
-## 4. Đăng ký vector khuôn mặt (Face AI)
+## 4. Register a face vector (Face AI)
 
 ```http
 POST http://localhost:3000/api/homes/1/ai/face-profiles
@@ -344,18 +343,18 @@ POST http://localhost:3000/api/homes/1/ai/face-profiles
 ```json
 {
   "userId": 2,
-  "faceData": [0.0123, -0.0456, "... đủ 128 số ..."],
+  "faceData": [0.0123, -0.0456, "... exactly 128 numbers ..."],
   "validTo": "2026-12-31"
 }
 ```
 
-| Field | Kiểu dữ liệu | Mô tả |
+| Field | Data type | Description |
 |---|---|---|
-| `userId` | Integer | Thành viên được đăng ký khuôn mặt. |
-| `faceData` | Array\<Number\> (128) | Descriptor của face-api.js (lấy ở trang "AI & Nhận diện"). |
-| `validFrom` / `validTo` | `YYYY-MM-DD` hoặc ISO | Thời hạn của hồ sơ (có thể bỏ trống). |
+| `userId` | Integer | Member whose face is being registered. |
+| `faceData` | Array\<Number\> (128) | face-api.js descriptor (obtained from the "AI & Recognition" page). |
+| `validFrom` / `validTo` | `YYYY-MM-DD` or ISO | Profile validity period (optional). |
 
-## 5. Mở cửa bằng PIN từ phần cứng
+## 5. Unlock the door with a PIN from hardware
 
 ```http
 POST http://localhost:3000/api/homes/1/doors/C%E1%BB%ADa%20ch%C3%ADnh/verify-pin
